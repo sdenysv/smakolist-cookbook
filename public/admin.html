@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="uk">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="theme-color" content="#ffffff">
+  <title>Адміністрування | Смаколист</title>
+  <link rel="icon" href="/assets/logo.png">
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/admin.css">
+  <script src="/admin.js" type="module"></script>
+</head>
+<body>
+  <header class="header">
+    <div class="header-inner admin-wrap">
+      <a class="brand" href="/" aria-label="Смаколист, на головну">
+        <img src="/assets/logo.png" alt="" width="48" height="48">
+        <span><strong>смаколист</strong><small>ПАНЕЛЬ АДМІНІСТРАТОРА</small></span>
+      </a>
+      <button id="logout" class="icon-button" type="button" title="Вийти" aria-label="Вийти" hidden><img src="/icons/log-out.svg" alt=""></button>
+    </div>
+  </header>
+
+  <main class="admin-wrap admin-main">
+    <p id="loading" class="admin-status" role="status">Завантаження…</p>
+    <section id="login-view" class="login-view" aria-labelledby="login-title" hidden>
+      <h1 id="login-title">Вхід для адміністратора</h1>
+      <form id="login-form">
+        <label for="username">Ім’я користувача</label>
+        <input id="username" name="username" autocomplete="username" maxlength="128" required>
+        <label for="password">Пароль</label>
+        <input id="password" name="password" type="password" autocomplete="current-password" required>
+        <p id="login-error" class="admin-error" role="alert" hidden></p>
+        <button id="login-submit" class="primary-button" type="submit">Увійти</button>
+      </form>
+    </section>
+
+    <section id="dashboard" aria-labelledby="dashboard-title" hidden>
+      <div class="admin-heading">
+        <div><h1 id="dashboard-title">Рецепти</h1><p id="recipe-count" class="admin-muted"></p></div>
+        <label class="admin-search"><img src="/icons/search.svg" alt=""><span class="sr-only">Пошук рецептів</span><input id="search" type="search" placeholder="Знайти рецепт" autocomplete="off"></label>
+      </div>
+      <p id="list-message" class="admin-status" role="status" aria-live="polite" hidden></p>
+      <ul id="recipe-list" class="admin-list"></ul>
+    </section>
+  </main>
+
+  <dialog id="delete-dialog" aria-labelledby="delete-title">
+    <form id="delete-form">
+      <h2 id="delete-title">Видалити рецепт?</h2>
+      <p id="delete-name"></p>
+      <p class="admin-muted">Рецепт і його фото буде видалено назавжди.</p>
+      <p id="delete-error" class="admin-error" role="alert" hidden></p>
+      <div class="dialog-actions">
+        <button id="delete-cancel" class="secondary-button" type="button">Скасувати</button>
+        <button id="delete-confirm" class="danger-button" type="submit">Видалити</button>
+      </div>
+    </form>
+  </dialog>
+</body>
+</html>

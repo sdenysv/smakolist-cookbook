@@ -1,0 +1,10 @@
+{
+  "applinks": {
+    "details": [
+      {
+        "appIDs": ["RPM25W5FP9.com.texapp.smakolist"],
+        "components": [{ "/": "/import/*" }]
+      }
+    ]
+  }
+}

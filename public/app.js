@@ -43,19 +43,25 @@ function render() {
       <div class="card-header"><div class="card-owner"><img class="card-avatar" src="/assets/logo.png" alt=""><span>смаколист</span></div><div class="card-meals">${recipe.tags.filter((tag) => labels[tag]).map((tag) => `<span class="meal-badge">${escapeHtml(labels[tag])}</span>`).join('')}</div></div>
       <div class="card-image">${image(recipe)}${showingExamples ? '<span class="card-badge">ПРИКЛАД</span>' : ''}</div>
       <div class="card-content"><h3>${escapeHtml(recipe.name)}</h3>${recipe.description ? `<p class="card-description">${escapeHtml(recipe.description)}</p>` : ''}
-      ${recipe.category || recipe.cookTimeMinutes ? `<div class="card-meta">${recipe.category ? `<span>${escapeHtml(recipe.category)}</span>` : ''}${recipe.cookTimeMinutes ? `<span class="card-time">${icon('clock')} ${recipe.cookTimeMinutes} хв</span>` : ''}</div>` : ''}</div>
+      ${recipe.category || recipe.cookTimeMinutes ? `<div class="card-meta">${recipe.category ? `<span class="card-category">${escapeHtml(recipe.category)}</span>` : ''}${recipe.cookTimeMinutes ? `<span class="card-time">${icon('clock')} ${recipe.cookTimeMinutes} хв</span>` : ''}</div>` : ''}</div>
     </a></article>`).join('') : `<div class="empty">${icon('search')}<h3>Нічого не знайшлося</h3><p>Спробуйте інший запит або категорію.</p></div>`;
 }
 
 function showRecipe(recipe, isExample) {
-  const tags = [recipe.category, ...recipe.tags.map((tag) => labels[tag]), recipe.cookTimeMinutes ? `${recipe.cookTimeMinutes} хв` : ''].filter(Boolean);
+  const tags = recipe.tags.map((tag) => labels[tag]).filter(Boolean);
+  const hours = Math.floor(recipe.cookTimeMinutes / 60);
+  const minutes = recipe.cookTimeMinutes % 60;
+  const cookTime = [hours ? `${hours} год` : '', minutes ? `${minutes} хв` : ''].filter(Boolean).join(' ');
+  const importUrl = `https://open.smakolist.pp.ua/import/${encodeURIComponent(recipe.id)}`;
   document.title = `${recipe.name} | Смаколист`;
   recipePage.innerHTML = `<a class="back-link" href="/">${icon('arrow-up-right')} До рецептів</a>
     <div class="detail-image">${image(recipe)}</div><div class="detail-body">
-    <div class="detail-meta">${isExample ? '<span>Приклад рецепта</span>' : ''}${tags.map((tag) => `<span>${escapeHtml(tag)}</span>`).join('')}</div>
+    <div class="detail-meta">${isExample ? '<span class="detail-example">Приклад рецепта</span>' : ''}${recipe.category ? `<span class="detail-category">${escapeHtml(recipe.category.toLocaleLowerCase('uk'))}</span>` : ''}${tags.map((tag) => `<span class="detail-tag">${escapeHtml(tag.toLocaleLowerCase('uk'))}</span>`).join('')}</div>
+    ${recipe.cookTimeMinutes ? `<div class="detail-time">${icon('clock')} ${cookTime}</div>` : ''}
     <h1>${escapeHtml(recipe.name)}</h1>${recipe.description ? `<p>${escapeHtml(recipe.description)}</p>` : ''}
+    ${!isExample ? `<div class="recipe-actions"><a class="add-to-app" href="${importUrl}">${icon('book-plus')} зберегти в застосунок</a></div>` : ''}
     ${recipe.ingredients.length ? `<section class="detail-section"><h2>Інгредієнти</h2><ul class="ingredients">${recipe.ingredients.map((ingredient) => `<li><span>${escapeHtml(ingredient.name)}</span><span>${escapeHtml(quantity(ingredient))}</span></li>`).join('')}</ul></section>` : ''}
-    ${recipe.steps.length ? `<section class="detail-section"><h2>Приготування</h2><ol class="steps">${recipe.steps.map((step) => `<li>${escapeHtml(step)}</li>`).join('')}</ol></section>` : ''}</div>`;
+    ${recipe.steps.length ? `<section class="detail-section"><h2>Кроки приготування</h2><ol class="steps">${recipe.steps.map((step) => `<li>${escapeHtml(step)}</li>`).join('')}</ol></section>` : ''}</div>`;
 }
 
 search.addEventListener('input', render);

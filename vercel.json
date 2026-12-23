@@ -1,7 +1,22 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "outputDirectory": "public",
+  "headers": [
+    { "source": "/.well-known/apple-app-site-association", "headers": [{ "key": "Content-Type", "value": "application/json" }] },
+    { "source": "/admin", "headers": [{ "key": "Cache-Control", "value": "no-store" }, { "key": "Content-Security-Policy", "value": "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'" }, { "key": "X-Frame-Options", "value": "DENY" }, { "key": "Referrer-Policy", "value": "no-referrer" }, { "key": "X-Content-Type-Options", "value": "nosniff" }] },
+    { "source": "/admin.html", "headers": [{ "key": "Cache-Control", "value": "no-store" }, { "key": "Content-Security-Policy", "value": "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'" }, { "key": "X-Frame-Options", "value": "DENY" }, { "key": "Referrer-Policy", "value": "no-referrer" }, { "key": "X-Content-Type-Options", "value": "nosniff" }] }
+  ],
+  "redirects": [
+    { "source": "/import/:id", "destination": "https://apps.apple.com/us/app/smakolist/id6767887423", "statusCode": 302 }
+  ],
   "rewrites": [
+    { "source": "/admin", "destination": "/admin.html" },
+    { "source": "/api/admin/login", "destination": "/api/index?adminRoute=login" },
+    { "source": "/api/admin/logout", "destination": "/api/index?adminRoute=logout" },
+    { "source": "/api/admin/session", "destination": "/api/index?adminRoute=session" },
+    { "source": "/api/admin/recipes/:id", "destination": "/api/index?adminRoute=recipe&id=:id" },
+    { "source": "/api/admin/recipes", "destination": "/api/index?adminRoute=recipes" },
+    { "source": "/api/capabilities", "destination": "/api/index?route=capabilities" },
     { "source": "/api/recipes", "destination": "/api/index?route=list" },
     { "source": "/api/recipes/:id/photo", "destination": "/api/index?route=photo&id=:id" },
     { "source": "/api/recipes/:id", "destination": "/api/index?route=recipe&id=:id" }

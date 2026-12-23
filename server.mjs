@@ -1,10 +1,12 @@
 import { createServer as createHttpServer } from 'node:http';
 import { DatabaseSync } from 'node:sqlite';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { Readable } from 'node:stream';
 import sharp from 'sharp';
+import { createAdminHandler } from './admin-api.mjs';
 
 const root = dirname(fileURLToPath(import.meta.url));
 const publicRoot = join(root, 'public');
@@ -13,6 +15,17 @@ const imageTypes = new Set(['image/jpeg', 'image/png', 'image/webp']);
 const maxBody = 7 * 1024 * 1024;
 const maxPhoto = 3 * 1024 * 1024;
 const mimeTypes = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.png': 'image/png', '.ttf': 'font/ttf', '.svg': 'image/svg+xml' };
+
+export const createEditToken = () => randomBytes(32).toString('base64url');
+export const editTokenHash = (token) => createHash('sha256').update(token).digest('hex');
+export function bearerToken(header) {
+  return /^Bearer ([A-Za-z0-9_-]{43})$/.exec(header || '')?.[1] ?? null;
+}
+export function recipePhotoUrl(row) {
+  if (!row.photo_type) return null;
+  const suffix = row.photo_revision ? `?v=${encodeURIComponent(row.photo_revision)}` : '';
+  return `/api/recipes/${row.id}/photo${suffix}`;
+}
 
 function sendJson(response, status, value) {
   response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
@@ -59,30 +72,72 @@ export async function normalizeRecipe(input) {
   return { recipe: { name: text(input.name, 200, true), description: text(input.description, 4000), tags: [...new Set(tags)], category: text(input.category, 100), ingredients: cleanIngredients, steps: steps.map((step) => text(step, 2000, true)), cookTimeMinutes }, photo };
 }
 
-export function createApp({ databasePath = process.env.DATABASE_PATH || join(root, 'cookbook.sqlite') } = {}) {
+export function createApp({ databasePath = process.env.DATABASE_PATH || join(root, 'cookbook.sqlite'), adminEnv = process.env } = {}) {
   const database = new DatabaseSync(databasePath);
-  database.exec('CREATE TABLE IF NOT EXISTS recipes (id TEXT PRIMARY KEY, created_at TEXT NOT NULL, recipe TEXT NOT NULL, photo BLOB, photo_type TEXT)');
-  const insert = database.prepare('INSERT INTO recipes VALUES (?, ?, ?, ?, ?)');
-  const all = database.prepare('SELECT id, created_at, recipe, photo_type FROM recipes ORDER BY created_at DESC, rowid DESC');
-  const one = database.prepare('SELECT id, created_at, recipe, photo_type FROM recipes WHERE id = ?');
+  database.exec('CREATE TABLE IF NOT EXISTS recipes (id TEXT PRIMARY KEY, created_at TEXT NOT NULL, recipe TEXT NOT NULL, photo BLOB, photo_type TEXT, edit_token_hash TEXT, photo_revision TEXT)');
+  const columns = new Set(database.prepare('PRAGMA table_info(recipes)').all().map((column) => column.name));
+  if (!columns.has('edit_token_hash')) database.exec('ALTER TABLE recipes ADD COLUMN edit_token_hash TEXT');
+  if (!columns.has('photo_revision')) database.exec('ALTER TABLE recipes ADD COLUMN photo_revision TEXT');
+  database.exec('CREATE UNIQUE INDEX IF NOT EXISTS recipes_edit_token_hash ON recipes(edit_token_hash)');
+  database.exec('CREATE TABLE IF NOT EXISTS admin_sessions (token_hash TEXT PRIMARY KEY, expires_at INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS admin_login_limit (id INTEGER PRIMARY KEY, attempts INTEGER NOT NULL, reset_at INTEGER NOT NULL)');
+  const insert = database.prepare('INSERT INTO recipes (id, created_at, recipe, photo, photo_type, edit_token_hash, photo_revision) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(edit_token_hash) DO NOTHING');
+  const all = database.prepare('SELECT id, created_at, recipe, photo_type, photo_revision FROM recipes ORDER BY created_at DESC, rowid DESC');
+  const one = database.prepare('SELECT id, created_at, recipe, photo_type, photo_revision FROM recipes WHERE id = ?');
   const photoQuery = database.prepare('SELECT photo, photo_type FROM recipes WHERE id = ?');
-  const serialize = (row) => ({ id: row.id, createdAt: row.created_at, ...JSON.parse(row.recipe), photoUrl: row.photo_type ? `/api/recipes/${row.id}/photo` : null });
+  const authorized = database.prepare('SELECT id FROM recipes WHERE id = ? AND edit_token_hash = ?');
+  const byToken = database.prepare('SELECT id, created_at, recipe, photo_type, photo_revision FROM recipes WHERE edit_token_hash = ?');
+  const update = database.prepare('UPDATE recipes SET recipe = ?, photo = ?, photo_type = ?, photo_revision = ? WHERE id = ? AND edit_token_hash = ?');
+  const serialize = (row) => ({ id: row.id, createdAt: row.created_at, ...JSON.parse(row.recipe), photoUrl: recipePhotoUrl(row) });
+  const adminStore = {
+    async recordLoginAttempt(now, resetAt) {
+      const row = database.prepare('INSERT INTO admin_login_limit (id, attempts, reset_at) VALUES (1, 1, ?) ON CONFLICT(id) DO UPDATE SET attempts = CASE WHEN reset_at <= ? THEN 1 ELSE attempts + 1 END, reset_at = CASE WHEN reset_at <= ? THEN ? ELSE reset_at END RETURNING attempts, reset_at').get(resetAt, now, now, resetAt);
+      return { attempts: row.attempts, resetAt: row.reset_at };
+    },
+    async clearLoginAttempts() { database.prepare('DELETE FROM admin_login_limit WHERE id = 1').run(); },
+    async createSession(hash, expiresAt, now) {
+      database.prepare('DELETE FROM admin_sessions WHERE expires_at <= ?').run(now);
+      database.prepare('INSERT INTO admin_sessions (token_hash, expires_at) VALUES (?, ?)').run(hash, expiresAt);
+    },
+    async deleteSession(hash) { database.prepare('DELETE FROM admin_sessions WHERE token_hash = ?').run(hash); },
+    async hasSession(hash, now) { return Boolean(database.prepare('SELECT 1 FROM admin_sessions WHERE token_hash = ? AND expires_at > ?').get(hash, now)); },
+    async listRecipes() { return all.all().map(serialize); },
+    async deleteRecipe(id) { return database.prepare('DELETE FROM recipes WHERE id = ?').run(id).changes > 0; },
+  };
+  const adminHandler = createAdminHandler(adminStore, { env: adminEnv });
   const server = createHttpServer(async (request, response) => {
     try {
       const url = new URL(request.url, 'http://localhost');
+      if (url.pathname.startsWith('/api/admin/')) {
+        const match = url.pathname.match(/^\/api\/admin\/(login|logout|session|recipes)(?:\/([0-9a-f-]{36}))?$/);
+        if (!match || (match[2] && match[1] !== 'recipes')) return sendJson(response, 404, { error: 'Not found' });
+        const body = request.method === 'GET' || request.method === 'HEAD' ? undefined : Readable.toWeb(request);
+        const webRequest = new Request(url, { method: request.method, headers: request.headers, ...(body ? { body, duplex: 'half' } : {}) });
+        const result = await adminHandler(webRequest, match[2] ? 'recipe' : match[1], match[2]);
+        response.writeHead(result.status, Object.fromEntries(result.headers));
+        return response.end(Buffer.from(await result.arrayBuffer()));
+      }
+      if (request.method === 'GET' && url.pathname === '/api/capabilities') return sendJson(response, 200, { recipeUpdates: true });
       if (request.method === 'GET' && url.pathname === '/api/recipes') return sendJson(response, 200, all.all().map(serialize));
       const match = url.pathname.match(/^\/api\/recipes\/([0-9a-f-]{36})(\/photo)?$/);
       if (request.method === 'GET' && match) {
         if (match[2]) {
           const row = photoQuery.get(match[1]);
           if (!row?.photo) return sendJson(response, 404, { error: 'Not found' });
-          response.writeHead(200, { 'Content-Type': row.photo_type, 'Cache-Control': 'public, max-age=86400', 'X-Content-Type-Options': 'nosniff' });
+          response.writeHead(200, { 'Content-Type': row.photo_type, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
           return response.end(row.photo);
         }
         const row = one.get(match[1]);
         return row ? sendJson(response, 200, serialize(row)) : sendJson(response, 404, { error: 'Not found' });
       }
-      if (request.method === 'POST' && url.pathname === '/api/recipes') {
+      const updating = request.method === 'PUT' && match && !match[2];
+      if ((request.method === 'POST' && url.pathname === '/api/recipes') || updating) {
+        const token = updating ? bearerToken(request.headers.authorization) : null;
+        const hash = token ? editTokenHash(token) : null;
+        if (updating && (!hash || !authorized.get(match[1], hash))) return sendJson(response, 403, { error: 'Not authorized' });
+        const clientToken = !updating ? bearerToken(request.headers.authorization) : null;
+        if (!updating && request.headers.authorization && !clientToken) return sendJson(response, 400, { error: 'Invalid edit credential' });
+        const existing = clientToken ? byToken.get(editTokenHash(clientToken)) : null;
+        if (existing) return sendJson(response, 200, { ...serialize(existing), editToken: clientToken });
         if (!request.headers['content-type']?.toLowerCase().startsWith('application/json')) return sendJson(response, 415, { error: 'Expected application/json' });
         let size = 0;
         const chunks = [];
@@ -94,18 +149,33 @@ export function createApp({ databasePath = process.env.DATABASE_PATH || join(roo
         let normalized;
         try { normalized = await normalizeRecipe(JSON.parse(Buffer.concat(chunks).toString('utf8'))); }
         catch { return sendJson(response, 400, { error: 'Invalid recipe payload' }); }
+        const revision = normalized.photo ? randomUUID() : null;
+        if (updating) {
+          const result = update.run(JSON.stringify(normalized.recipe), normalized.photo?.bytes ?? null, normalized.photo?.contentType ?? null, revision, match[1], hash);
+          if (!result.changes) return sendJson(response, 403, { error: 'Not authorized' });
+          return sendJson(response, 200, serialize(one.get(match[1])));
+        }
         const id = randomUUID();
+        const editToken = clientToken || createEditToken();
         const createdAt = new Date().toISOString();
-        insert.run(id, createdAt, JSON.stringify(normalized.recipe), normalized.photo?.bytes ?? null, normalized.photo?.contentType ?? null);
+        const inserted = insert.run(id, createdAt, JSON.stringify(normalized.recipe), normalized.photo?.bytes ?? null, normalized.photo?.contentType ?? null, editTokenHash(editToken), revision);
+        if (!inserted.changes) return sendJson(response, 200, { ...serialize(byToken.get(editTokenHash(editToken))), editToken });
         response.setHeader('Location', `/api/recipes/${id}`);
-        return sendJson(response, 201, serialize(one.get(id)));
+        return sendJson(response, 201, { ...serialize(one.get(id)), editToken });
       }
       if (request.method !== 'GET' || url.pathname.startsWith('/api/')) return sendJson(response, 404, { error: 'Not found' });
-      const path = resolve(publicRoot, `.${url.pathname === '/' ? '/index.html' : url.pathname}`);
+      if (/^\/import\/[0-9a-f-]{36}$/.test(url.pathname)) {
+        response.writeHead(302, { Location: 'https://apps.apple.com/us/app/smakolist/id6767887423', 'Cache-Control': 'no-store' });
+        return response.end();
+      }
+      const pagePath = url.pathname === '/' ? '/index.html' : url.pathname === '/admin' || url.pathname === '/admin/' ? '/admin.html' : url.pathname;
+      const path = resolve(publicRoot, `.${pagePath}`);
       if (!path.startsWith(`${publicRoot}/`)) return sendJson(response, 404, { error: 'Not found' });
       try {
         const contents = await readFile(path);
-        response.writeHead(200, { 'Content-Type': mimeTypes[extname(path)] || 'application/octet-stream', 'X-Content-Type-Options': 'nosniff' });
+        const contentType = url.pathname === '/.well-known/apple-app-site-association' ? 'application/json' : mimeTypes[extname(path)] || 'application/octet-stream';
+        const adminPage = pagePath === '/admin.html';
+        response.writeHead(200, { 'Content-Type': contentType, 'X-Content-Type-Options': 'nosniff', ...(adminPage ? { 'Cache-Control': 'no-store', 'Content-Security-Policy': "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'", 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer' } : {}) });
         return response.end(contents);
       } catch { return sendJson(response, 404, { error: 'Not found' }); }
     } catch (error) {
