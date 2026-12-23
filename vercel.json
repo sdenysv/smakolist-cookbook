@@ -1,0 +1,9 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "outputDirectory": "public",
+  "rewrites": [
+    { "source": "/api/recipes", "destination": "/api/index?route=list" },
+    { "source": "/api/recipes/:id/photo", "destination": "/api/index?route=photo&id=:id" },
+    { "source": "/api/recipes/:id", "destination": "/api/index?route=recipe&id=:id" }
+  ]
+}

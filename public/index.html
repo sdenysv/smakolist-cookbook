@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="uk">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#ffffff">
+  <meta name="description" content="Кулінарна книга Смаколист: рецепти на кожен день.">
+  <title>Смаколист | Твоя книга рецептів</title>
+  <link rel="icon" href="/assets/logo.png">
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/app.js" type="module"></script>
+</head>
+<body>
+  <header class="header">
+    <div class="header-inner wrap">
+      <a class="brand" href="/" aria-label="Смаколист, на головну">
+        <img src="/assets/logo.png" alt="" width="48" height="48">
+        <span><strong>смаколист</strong><small>ТВОЯ КНИГА РЕЦЕПТІВ</small></span>
+      </a>
+      <a class="app-link" href="https://apps.apple.com/app/smakolist/id6746817750" target="_blank" rel="noopener noreferrer">Застосунок <img src="/icons/arrow-up-right.svg" alt=""></a>
+    </div>
+  </header>
+
+  <main class="wrap main">
+    <section class="catalogue" aria-labelledby="recipes-heading">
+      <div class="catalogue-heading">
+        <div><h1 id="recipes-heading">Усі рецепти <span id="recipe-count"></span></h1></div>
+        <label class="search"><img src="/icons/search.svg" alt=""><span class="sr-only">Пошук рецептів</span><input id="search" type="search" placeholder="Знайти рецепт або інгредієнт" autocomplete="off"><kbd>/</kbd></label>
+      </div>
+      <div class="filter-row">
+        <div class="filters" role="group" aria-label="Фільтр за прийомом їжі">
+          <button type="button" class="filter active" data-filter="all" aria-pressed="true">Усі</button>
+          <button type="button" class="filter" data-filter="breakfast" aria-pressed="false">Сніданки</button>
+          <button type="button" class="filter" data-filter="lunch" aria-pressed="false">Обіди</button>
+          <button type="button" class="filter" data-filter="dinner" aria-pressed="false">Вечері</button>
+          <button type="button" class="filter" data-filter="snack" aria-pressed="false">Перекуси</button>
+        </div>
+      </div>
+      <div id="status" class="status" role="status" aria-live="polite"></div>
+      <div id="recipe-grid" class="recipe-grid"></div>
+    </section>
+    <article id="recipe-page" class="recipe-page" hidden></article>
+  </main>
+
+  <footer class="footer"><div class="wrap footer-inner"><div class="footer-brand"><img src="/assets/logo.png" alt=""><strong>смаколист</strong><span> / твій смачний список</span></div></div></footer>
+
+</body>
+</html>

@@ -1,0 +1,5 @@
+.env*
+.git/
+.vercel/
+node_modules/
+*.sqlite*
